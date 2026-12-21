@@ -1,7 +1,7 @@
 # %% [markdown]
 # # SWGP benchmark: learnable filterbanks started from a poor initialisation
 #
-# Code for the letter "Quantile Transport Updates Help Learnable Filterbanks Recover from a Poor Initialisation".
+# Code for the letter "Quantile Transport Updates Speed Up the Recovery of Learnable Filterbanks from a Poor Initialisation".
 #
 # - Two initialisations: `lowband` (centres in 200-1300 Hz, the poor start) and `mel` (the usual start).
 # - Every learnable method gets the same backbone, steps, augmentation and number of tuning trials. Settings are chosen on validation data only.

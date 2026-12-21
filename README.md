@@ -1,6 +1,6 @@
 # Quantile transport updates for learnable filterbanks
 
-Code and complete run logs for the letter *Quantile Transport Updates Help Learnable Filterbanks Recover from a Poor Initialisation* (under review).
+Code and complete run logs for the letter *Quantile Transport Updates Speed Up the Recovery of Learnable Filterbanks from a Poor Initialisation* (under review).
 
 SWGP (spectral Wasserstein gradient preconditioning) changes the update of a learnable filterbank. The centre frequencies are sorted, and each filter is pulled towards a quantile of a target distribution over frequency, by an amount that grows with its distance from that quantile. The rest of the update is the usual gradient. The letter tests whether this helps a Gabor filterbank started in the wrong band (200–1300 Hz) on Speech Commands v2. In short, it helps under short training and under low-band noise. It does not beat a Mel initialisation, and the task-derived target is no better than a uniform one.
 
