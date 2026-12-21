@@ -4,19 +4,20 @@ Code and complete run logs for the letter *Quantile Transport Updates Speed Up t
 
 The quantile transport update (QTU) changes the update of a learnable filterbank. The centre frequencies are sorted, and each filter is pulled towards a quantile of a target distribution over frequency, by an amount that grows with its distance from that quantile. The rest of the update is the usual gradient. The letter tests whether this helps a Gabor filterbank started in the wrong band (200–1300 Hz) on Speech Commands v2. In short, it helps under short training and under low-band noise. It does not beat a Mel initialisation, and the task-derived target is no better than a uniform one.
 
-In the code and in `results.jsonl` the method is called by its earlier name, SWGP: methods ending in `_swgp` use QTU. The names were kept so that run identifiers stay the same.
+An earlier version of the paper called the method SWGP, and the runs were made under that name. The names were changed to QTU afterwards: in `results.jsonl`, methods ending in `_swgp` were renamed to `_qtu`, and the run keys and trajectory file names were recomputed from the renamed configurations. Nothing else in the results was changed.
 
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `swgp_benchmark.py` | The whole study: data download, filterbanks, QTU, backbone, training, evaluation. |
-| `swgp_benchmark.ipynb` | The same code as a notebook (generated from the script). |
+| `qtu_benchmark.py` | The whole study: data download, filterbanks, QTU, backbone, training, evaluation. |
+| `qtu_benchmark.ipynb` | The same code as a notebook (generated from the script). |
 | `results/results.jsonl` | All 264 runs, one JSON line each, with the full configuration and every metric. |
 | `results/traj/<key>.npz` | Centre-frequency trajectories, one file per run that has learnable filters. |
 | `analysis/make_tables.py` | Rebuilds Tables I and II of the letter from `results.jsonl`. |
 | `analysis/synthetic_task.py` | Synthetic-task numbers quoted in the letter. |
 | `analysis/make_figure.py` | Rebuilds Fig. 1. |
+| `analysis/filter_placement.py` | Rebuilds Table III (number of filters above 2 kHz) and the rank correlations quoted with it. |
 | `analysis/check_proposition1.py` | Checks the gradient and curvature in Proposition 1 against automatic differentiation. |
 
 ## Reproducing the numbers from the saved runs
@@ -28,6 +29,7 @@ pip install -r requirements.txt
 python analysis/make_tables.py
 python analysis/synthetic_task.py
 python analysis/make_figure.py fig_traj.pdf
+python analysis/filter_placement.py
 python analysis/check_proposition1.py
 ```
 
@@ -36,19 +38,19 @@ python analysis/check_proposition1.py
 ## Re-running the experiments
 
 ```
-python swgp_benchmark.py
+python qtu_benchmark.py
 ```
 
-Speech Commands v2 (about 2.3 GB) is downloaded to `SWGP_DATA` (default `/tmp/swgp_data`). Finished runs are appended to `swgp_results/full/results.jsonl` and skipped when the script is started again, so an interrupted run can simply be restarted. Options are set through environment variables:
+Speech Commands v2 (about 2.3 GB) is downloaded to `QTU_DATA` (default `/tmp/qtu_data`). Finished runs are appended to `qtu_results/full/results.jsonl` and skipped when the script is started again, so an interrupted run can simply be restarted. Options are set through environment variables:
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `SWGP_PRESET` | `full` | `smoke` runs a few steps of everything, to check the pipeline. |
-| `SWGP_STAGES` | `toy,tune,targets,gsc_main,budget` | Which parts to run, in this order. |
-| `SWGP_DATA` | `/tmp/swgp_data` | Where the dataset is stored. |
-| `SWGP_OUT` | `swgp_results` | Where results are written. |
-| `SWGP_HOURS` | no limit | Stop starting new runs after this many hours. |
-| `SWGP_RESUME` | `/kaggle/input` | Folder searched for earlier `results.jsonl` files to continue from. |
+| `QTU_PRESET` | `full` | `smoke` runs a few steps of everything, to check the pipeline. |
+| `QTU_STAGES` | `toy,tune,targets,gsc_main,budget` | Which parts to run, in this order. |
+| `QTU_DATA` | `/tmp/qtu_data` | Where the dataset is stored. |
+| `QTU_OUT` | `qtu_results` | Where results are written. |
+| `QTU_HOURS` | no limit | Stop starting new runs after this many hours. |
+| `QTU_RESUME` | `/kaggle/input` | Folder searched for earlier `results.jsonl` files to continue from. |
 
 The stages map to the letter as follows.
 

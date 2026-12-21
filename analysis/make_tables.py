@@ -14,7 +14,7 @@ PATH = Path(sys.argv[1] if len(sys.argv) > 1 else Path(__file__).resolve().paren
 R = [json.loads(l) for l in PATH.read_text().splitlines() if l.strip()]
 T95 = {2: 12.71, 3: 4.30, 4: 3.18, 5: 2.78, 6: 2.57}   # two-decimal t values, as used for the letter
 METRICS = ("test_acc", "test_acc_babble10", "test_acc_babble0")
-SWGP_DEFAULTS = dict(gamma=1.5, ema=0.9, decay=0.5)
+QTU_DEFAULTS = dict(gamma=1.5, ema=0.9, decay=0.5)
 
 # Filter settings chosen on the validation set (seed 100, 1600 steps). As in the benchmark,
 # a tie goes to the later trial, i.e. the larger learning rate (Riemannian, low band: 0.01 and 0.03 tie).
@@ -32,7 +32,7 @@ def runs(method, init, steps, frac=1.0, target=None):
         c = r["cfg"]
         if not (c["test"] and c["task"] == "gsc" and c["method"] == method and c["init"] == init and c["steps"] == steps
                 and c.get("frac", 1.0) == frac and c["K"] == 40 and c["backbone"] == "ecapa" and c["C"] == 256): continue
-        if method == "gabor_swgp" and (c["target"] != target or any(c[a] != v for a, v in SWGP_DEFAULTS.items())): continue
+        if method == "gabor_qtu" and (c["target"] != target or any(c[a] != v for a, v in QTU_DEFAULTS.items())): continue
         if (method, init) in best and (c["flr"], c["lam"]) != best[(method, init)][1:]: continue
         out[c["seed"]] = r
     return out
@@ -50,8 +50,8 @@ def block(title, steps, frac, arms):
         print(line)
 
 LOW = [("Frozen", ("gabor_fixed", "lowband")), ("Riemannian", ("gabor_riem", "lowband")),
-       ("SWGP, saliency", ("gabor_swgp", "lowband", "saliency")), ("SWGP, uniform", ("gabor_swgp", "lowband", "uniform")),
-       ("SWGP, Mel target", ("gabor_swgp", "lowband", "mel"))]
+       ("QTU, saliency", ("gabor_qtu", "lowband", "saliency")), ("QTU, uniform", ("gabor_qtu", "lowband", "uniform")),
+       ("QTU, Mel target", ("gabor_qtu", "lowband", "mel"))]
 
 print(f"{len(R)} runs, {sum(r['minutes'] for r in R) / 60:.1f} GPU-hours")
 print("Tuned settings (validation accuracy, filter learning rate, lambda):")
@@ -60,8 +60,8 @@ print("\n=== Table I: limited training, 5 seeds")
 for steps, frac, title in ((400, 1.0, "400 steps, all data"), (1600, 1.0, "1600 steps, all data"), (1600, 0.1, "1600 steps, 10% of the data")):
     block(title, steps, frac, LOW + [("Euclidean, Mel start", ("gabor", "mel"))])
 print("\n=== Table II: full-length training (6600 steps), 3 seeds")
-block("Low-band start", 6600, 1.0, LOW + [("SWGP, -align", ("gabor_swgp", "lowband", "no_align")),
-                                         ("SWGP, -mod", ("gabor_swgp", "lowband", "no_mod"))])
+block("Low-band start", 6600, 1.0, LOW + [("QTU, -align", ("gabor_qtu", "lowband", "no_align")),
+                                         ("QTU, -mod", ("gabor_qtu", "lowband", "no_mod"))])
 block("Mel start or fixed features", 6600, 1.0, [("Euclidean", ("gabor", "mel")), ("Riemannian", ("gabor_riem", "mel")),
-                                                 ("SWGP, saliency", ("gabor_swgp", "mel", "saliency")),
+                                                 ("QTU, saliency", ("gabor_qtu", "mel", "saliency")),
                                                  ("Frozen Gabor", ("gabor_fixed", "mel")), ("Log-Mel", ("logmel", "mel"))])

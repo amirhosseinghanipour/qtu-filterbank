@@ -1,5 +1,5 @@
 # %% [markdown]
-# # SWGP benchmark: learnable filterbanks started from a poor initialisation
+# # QTU benchmark: learnable filterbanks started from a poor initialisation
 #
 # Code for the letter "Quantile Transport Updates Speed Up the Recovery of Learnable Filterbanks from a Poor Initialisation".
 #
@@ -8,8 +8,8 @@
 # - The noise test adds low-band babble to the test clips at a stated SNR; the speech itself is not filtered.
 # - Speech Commands v2 uses the official splits.
 #
-# Finished runs are appended to `swgp_results/<preset>/results.jsonl` and skipped when the script is run again.
-# Set `SWGP_PRESET=smoke` for a quick check of the whole pipeline.
+# Finished runs are appended to `qtu_results/<preset>/results.jsonl` and skipped when the script is run again.
+# Set `QTU_PRESET=smoke` for a quick check of the whole pipeline.
 
 # %%
 import os, json, math, time, glob, shutil, tarfile, hashlib, urllib.request
@@ -19,9 +19,9 @@ import torch, torch.nn as nn, torch.nn.functional as F
 import matplotlib.pyplot as plt
 import soundfile as sf
 
-PRESET = os.environ.get("SWGP_PRESET", "full")      # "smoke" or "full"
-STAGES = os.environ.get("SWGP_STAGES", "toy,tune,targets,gsc_main,budget").split(",")
-TIME_BUDGET_H = float(os.environ.get("SWGP_HOURS", 1e9))  # stop launching new runs after this many hours
+PRESET = os.environ.get("QTU_PRESET", "full")      # "smoke" or "full"
+STAGES = os.environ.get("QTU_STAGES", "toy,tune,targets,gsc_main,budget").split(",")
+TIME_BUDGET_H = float(os.environ.get("QTU_HOURS", 1e9))  # stop launching new runs after this many hours
 DEVICE = "cuda" if torch.cuda.is_available() else "cpu"
 FS = 16000
 
@@ -31,12 +31,12 @@ P = {
                  budget=[(400, 1.0), (1600, 1.0), (1600, 0.1)], budget_seeds=[0, 1, 2, 3, 4]),
 }[PRESET]
 
-DATA = Path(os.environ.get("SWGP_DATA", "/tmp/swgp_data")); DATA.mkdir(parents=True, exist_ok=True)
-OUT = Path(os.environ.get("SWGP_OUT", "swgp_results")) / PRESET; (OUT / "traj").mkdir(parents=True, exist_ok=True)
+DATA = Path(os.environ.get("QTU_DATA", "/tmp/qtu_data")); DATA.mkdir(parents=True, exist_ok=True)
+OUT = Path(os.environ.get("QTU_OUT", "qtu_results")) / PRESET; (OUT / "traj").mkdir(parents=True, exist_ok=True)
 RESULTS = OUT / "results.jsonl"
 if not RESULTS.exists():                              # resume: merge every attached results file made with this preset
     old = []
-    for f in glob.glob(os.environ.get("SWGP_RESUME", "/kaggle/input") + "/**/results.jsonl", recursive=True):
+    for f in glob.glob(os.environ.get("QTU_RESUME", "/kaggle/input") + "/**/results.jsonl", recursive=True):
         rs = [json.loads(l) for l in open(f)]
         if any(r["cfg"]["task"] == "gsc" and r["cfg"]["steps"] == P["tune"] and not r["cfg"]["test"] for r in rs): old.append((len(rs), f, rs))
     merged = {}
@@ -49,7 +49,7 @@ print(PRESET, DEVICE, torch.__version__)
 
 # %% [markdown]
 # ## 1. Filterbanks
-# Gabor and sinc filters share the parameters (centre frequency, bandwidth), so SWGP applies to both.
+# Gabor and sinc filters share the parameters (centre frequency, bandwidth), so QTU applies to both.
 # Filters are analytic (quadrature pairs) and L2-normalised, followed by short-time smoothing and a 10 ms hop.
 # The `leaf` variant adds learnable Gaussian pooling and learnable PCEN.
 # These are re-implementations of SincNet and LEAF inside a shared pipeline, not the original code.
@@ -134,7 +134,7 @@ class FilterBank(nn.Module):
         return (E / (1e-6 + M) ** a + d) ** r - d ** r
 
 # %% [markdown]
-# ## 2. SWGP
+# ## 2. QTU
 # After `loss.backward()`, the filter gradients are replaced by
 # $g_k=(1-\alpha_k)\,\hat g_k+\lambda_t\,\alpha_k\,(f_k-\tau_k)$, with $\alpha_k=\tanh((f_k-\tau_k)^2/\sigma_k^2)$.
 # The same gate is used for bandwidth. $\tau_k$ are the quantile barycentres of the saliency distribution.
@@ -146,7 +146,7 @@ class FilterBank(nn.Module):
 # If `mel` or `uniform` matches `saliency`, the benefit comes from spreading the filters, not from task information.
 
 # %%
-class SWGP:
+class QTU:
     def __init__(self, fb, mode, lam=1.8, gamma=1.5, target="saliency", ema=0.9, decay=0.5, floor=0.05, total=1000):
         self.fb, self.mode, self.lam, self.gamma, self.target = fb, mode, lam, gamma, target
         self.ema, self.decay, self.floor, self.total, self.pdf, self.step = ema, decay, floor, total, None, 0
@@ -171,7 +171,7 @@ class SWGP:
         return p / p.sum()
 
     @torch.no_grad()
-    def precondition(self, x):
+    def apply(self, x):
         fb = self.fb; self.step += 1
         if self.mode == "euclid": return
         fc, sig = fb.hz(); g, gs = fb.u.grad, fb.logs.grad
@@ -254,9 +254,9 @@ class StatsPool(nn.Module):                            # synthetic task only
 METHODS = {
     "logmel": None,
     "gabor_fixed": ("gabor", False, None), "gabor": ("gabor", False, "euclid"),
-    "gabor_riem": ("gabor", False, "riem"), "gabor_swgp": ("gabor", False, "swgp"),
-    "sinc": ("sinc", False, "euclid"), "sinc_swgp": ("sinc", False, "swgp"),
-    "leaf": ("gabor", True, "euclid"), "leaf_swgp": ("gabor", True, "swgp"),
+    "gabor_riem": ("gabor", False, "riem"), "gabor_qtu": ("gabor", False, "qtu"),
+    "sinc": ("sinc", False, "euclid"), "sinc_qtu": ("sinc", False, "qtu"),
+    "leaf": ("gabor", True, "euclid"), "leaf_qtu": ("gabor", True, "qtu"),
 }
 
 class Model(nn.Module):
@@ -456,7 +456,7 @@ DONE = {r["key"]: r for r in load_results()}
 def run(stage, **kw):
     c = {**BASE, **kw}; m = METHODS[c["method"]]
     if m is None or m[2] is None: c["flr"] = 0.0                                       # no learnable filters
-    if m is None or m[2] != "swgp": c.update(lam=0.0, gamma=0.0, target="-", ema=0.0, decay=0.0)
+    if m is None or m[2] != "qtu": c.update(lam=0.0, gamma=0.0, target="-", ema=0.0, decay=0.0)
     k = key(c)
     if k not in DONE:
         if not budget_left(): print("Time budget reached, skipped:", stage, c["method"], c["init"], c["seed"]); return None
@@ -476,7 +476,7 @@ def train(c, k):
     opt, S = torch.optim.AdamW(groups), c["steps"]; warm = max(1, S // 20)
     sched = torch.optim.lr_scheduler.LambdaLR(opt, lambda i: min((i + 1) / warm, 0.5 * (1 + math.cos(math.pi * max(0, i - warm) / max(1, S - warm))) + 1e-3))
     amp = DEVICE == "cuda"; scaler = torch.amp.GradScaler("cuda", enabled=amp)
-    pre = SWGP(fb, METHODS[c["method"]][2], c["lam"], c["gamma"], c["target"], c["ema"], c["decay"], total=S) if fb else None
+    pre = QTU(fb, METHODS[c["method"]][2], c["lam"], c["gamma"], c["target"], c["ema"], c["decay"], total=S) if fb else None
     g = torch.Generator().manual_seed(c["seed"]); traj, f0 = [], (fb.hz()[0].detach().clone() if fb else None)
     B = 64 if c["task"] == "toy" else (P["bs"] // 2 if c["task"] == "libri" else P["bs"])
     for i in range(S):
@@ -486,7 +486,7 @@ def train(c, k):
             loss = F.cross_entropy(model(x, y if task.margin else None), y, label_smoothing=0.0 if task.margin else 0.1)
         scaler.scale(loss).backward(); scaler.unscale_(opt)
         nn.utils.clip_grad_norm_(rest, 5.0)
-        if pre: pre.precondition(x)
+        if pre: pre.apply(x)
         scaler.step(opt); scaler.update(); sched.step()
         if fb: fb.project()
     out = {"train_loss": loss.item()}
@@ -526,24 +526,24 @@ if "theory" in STAGES: theory()
 
 # %% [markdown]
 # ## 7. Experiments
-# **Tuning:** every learnable method gets four trials per initialisation. Baselines try four filter learning rates; SWGP tries two rates and two values of $\lambda$.
+# **Tuning:** every learnable method gets four trials per initialisation. Baselines try four filter learning rates; QTU tries two rates and two values of $\lambda$.
 
 # %%
 LEARN = [m for m, v in METHODS.items() if v and v[2]]
 INITS = ["lowband", "mel"]
 def trials(m):
-    if METHODS[m][2] == "swgp": return [dict(flr=a, lam=b) for a in (1e-3, 3e-3) for b in (0.6, 1.8)]
+    if METHODS[m][2] == "qtu": return [dict(flr=a, lam=b) for a in (1e-3, 3e-3) for b in (0.6, 1.8)]
     return [dict(flr=a) for a in (1e-3, 1e-2, 3e-2, 1e-1)]  # high rates included: they free the baseline on the synthetic task
 
 TOY = dict(steps=P["toy"], lr=1e-2, flr=1e-2)
 if "toy" in STAGES:                                    # fixed settings, not tuned: an illustration, not a benchmark
     for seed in P["seeds"]:
         for init in INITS:
-            for m in ["gabor_fixed", "gabor", "gabor_riem", "gabor_swgp", "sinc", "sinc_swgp"]:
+            for m in ["gabor_fixed", "gabor", "gabor_riem", "gabor_qtu", "sinc", "sinc_qtu"]:
                 run("toy", task="toy", method=m, init=init, backbone="stats", C=0, K=8, seed=seed, **TOY)
-        # Would a different learning rate free the Euclidean baseline? Does SWGP need the task-driven target?
+        # Would a different learning rate free the Euclidean baseline? Does QTU need the task-driven target?
         for a in (1e-3, 3e-2, 1e-1): run("toy", task="toy", method="gabor", init="lowband", backbone="stats", C=0, K=8, seed=seed, **{**TOY, "flr": a})
-        for t in ("mel", "uniform"): run("toy", task="toy", method="gabor_swgp", init="lowband", backbone="stats", C=0, K=8, seed=seed, target=t, **TOY)
+        for t in ("mel", "uniform"): run("toy", task="toy", method="gabor_qtu", init="lowband", backbone="stats", C=0, K=8, seed=seed, target=t, **TOY)
 
 if "tune" in STAGES:
     for init in INITS:
@@ -573,18 +573,18 @@ def grid(stage, methods, **kw):
                 if h is None: print(f"Skipped {stage} {m}/{init}: tuning is incomplete"); continue
                 run(stage, method=m, init=init, seed=seed, **{**h, **kw})
 
-# Limited training: does SWGP help when there are few steps or little data? All runs start in the low band except the mel reference.
-ARMS = [("gabor_fixed", "lowband", {}), ("gabor", "lowband", {}), ("gabor_riem", "lowband", {}), ("gabor_swgp", "lowband", {}),
-        ("gabor_swgp", "lowband", {"target": "uniform"}), ("gabor_swgp", "lowband", {"target": "mel"}), ("gabor", "mel", {})]
+# Limited training: does QTU help when there are few steps or little data? All runs start in the low band except the mel reference.
+ARMS = [("gabor_fixed", "lowband", {}), ("gabor", "lowband", {}), ("gabor_riem", "lowband", {}), ("gabor_qtu", "lowband", {}),
+        ("gabor_qtu", "lowband", {"target": "uniform"}), ("gabor_qtu", "lowband", {"target": "mel"}), ("gabor", "mel", {})]
 def budget_cfg(m, init, extra, steps, frac): return dict(method=m, init=init, steps=steps, **(best(m, init) or {}), **extra, **({"frac": frac} if frac < 1 else {}))
 # Saliency against task-free targets at full length (same runs as in the ablation stage, done first).
-if "targets" in STAGES and best("gabor_swgp", "lowband"):
+if "targets" in STAGES and best("gabor_qtu", "lowband"):
     for seed in P["seeds"]:
-        for m, x in [("gabor", {}), ("gabor_swgp", {})] + [("gabor_swgp", {"target": t}) for t in ("uniform", "mel", "no_align", "no_mod")]:
+        for m, x in [("gabor", {}), ("gabor_qtu", {})] + [("gabor_qtu", {"target": t}) for t in ("uniform", "mel", "no_align", "no_mod")]:
             run("targets", method=m, init="lowband", seed=seed, **{**best(m, "lowband"), **x})
 
 if "gsc" in STAGES: grid("gsc", list(METHODS))
-if "gsc_main" in STAGES: grid("gsc", ["logmel", "gabor_fixed", "gabor", "gabor_riem", "gabor_swgp"])   # main table only
+if "gsc_main" in STAGES: grid("gsc", ["logmel", "gabor_fixed", "gabor", "gabor_riem", "gabor_qtu"])   # main table only
 
 if "budget" in STAGES and all(best(m, i) is not None for m, i, _ in ARMS):
     for seed in P["budget_seeds"]:
@@ -594,20 +594,20 @@ if "budget" in STAGES and all(best(m, i) is not None for m, i, _ in ARMS):
 
 # LibriSpeech reuses the filter settings tuned on Speech Commands, for every method.
 if "libri" in STAGES:
-    grid("libri", ["logmel", "gabor_fixed", "gabor", "gabor_swgp", "sinc", "sinc_swgp", "leaf", "leaf_swgp"], task="libri", steps=P["libri"])
+    grid("libri", ["logmel", "gabor_fixed", "gabor", "gabor_qtu", "sinc", "sinc_qtu", "leaf", "leaf_qtu"], task="libri", steps=P["libri"])
 
 if "ablation" in STAGES:
-    h, h0 = best("gabor_swgp", "lowband"), best("gabor", "lowband")
+    h, h0 = best("gabor_qtu", "lowband"), best("gabor", "lowband")
     if h and h0:
         variants = [dict(target=t) for t in ("no_align", "no_mod", "mel", "uniform")] + [dict(gamma=x) for x in (1.0, 2.0)] + \
                    [dict(ema=0.0), dict(decay=0.0)] + [dict(lam=x) for x in (0.2, 0.6, 1.8, 5.0)] + [dict(K=x) for x in (20, 80)]
         for seed in P["seeds"]:
-            for v in variants: run("ablation", method="gabor_swgp", init="lowband", seed=seed, **{**h, **v})
+            for v in variants: run("ablation", method="gabor_qtu", init="lowband", seed=seed, **{**h, **v})
             for x in (20, 80): run("ablation", method="gabor", init="lowband", seed=seed, **{**h0, "K": x})
 
 if "backbone" in STAGES:
     for bb, C in (("tdnn", 128), ("ecapa", P["big"])):
-        grid("backbone", ["logmel", "gabor_fixed", "gabor", "gabor_swgp"], backbone=bb, C=C)
+        grid("backbone", ["logmel", "gabor_fixed", "gabor", "gabor_qtu"], backbone=bb, C=C)
 
 # %% [markdown]
 # ## 8. Self-supervised models: accuracy against size
@@ -636,7 +636,7 @@ def latency(model):
 def ssl_stage():
     f = OUT / "ssl.json"; res = json.loads(f.read_text()) if f.exists() else {}
     task = get_task("gsc"); size = lambda m: sum(p.numel() for p in m.parameters()) / 1e6
-    for m in ("logmel", "gabor_swgp", "leaf"):
+    for m in ("logmel", "gabor_qtu", "leaf"):
         mod = Model({**BASE, "method": m}, task.n_cls, 0.0); res[m] = dict(params_M=size(mod), cpu_ms=latency(mod))
     for name in SSL_MODELS:
         if name in res: continue
@@ -662,7 +662,7 @@ def is_main(r, task):
     if c["steps"] != P[task] or "frac" in c: return False
     if not toy and c["C"] != P["channels"]: return False
     if toy and c["flr"] not in (0.0, TOY["flr"]): return False
-    if METHODS[c["method"]] and METHODS[c["method"]][2] == "swgp":
+    if METHODS[c["method"]] and METHODS[c["method"]][2] == "qtu":
         want = {a: BASE[a] for a in ("gamma", "target", "ema", "decay")}
         if not toy: want.update(best(c["method"], c["init"]) or {})
         return all(c[a] == b for a, b in want.items())
@@ -693,7 +693,7 @@ def paired(task, a, b, init, metric):
 print("\nPaired differences by seed")
 for task, metric in (("gsc", "test_acc"), ("libri", "test_eer")):
     for init in INITS:
-        for a, b in (("gabor_swgp", "gabor"), ("gabor_swgp", "gabor_riem"), ("gabor_swgp", "gabor_fixed"), ("sinc_swgp", "sinc"), ("leaf_swgp", "leaf")):
+        for a, b in (("gabor_qtu", "gabor"), ("gabor_qtu", "gabor_riem"), ("gabor_qtu", "gabor_fixed"), ("sinc_qtu", "sinc"), ("leaf_qtu", "leaf")):
             paired(task, a, b, init, metric)
 
 # %%
@@ -703,10 +703,10 @@ def group(title, keep, label):
         if keep(r["cfg"]): rows.setdefault(label(r["cfg"]), []).append(r["test_acc"])
     print(f"\n### {title}")
     for k, v in sorted(rows.items()): print(f"{ms(v):24s} {k}")
-group("Synthetic task, lowband: learning rate and target", lambda c: c["task"] == "toy" and c["init"] == "lowband" and c["method"] in ("gabor", "gabor_swgp"),
+group("Synthetic task, lowband: learning rate and target", lambda c: c["task"] == "toy" and c["init"] == "lowband" and c["method"] in ("gabor", "gabor_qtu"),
       lambda c: f"{c['method']} flr={c['flr']} target={c['target']}")
 small = lambda c: c["task"] == "gsc" and c["steps"] == P["gsc"] and "frac" not in c and c["backbone"] == "ecapa" and c["C"] == P["channels"]
-group("Ablations: lowband, Speech Commands test accuracy", lambda c: small(c) and c["init"] == "lowband" and c["method"] in ("gabor", "gabor_swgp"),
+group("Ablations: lowband, Speech Commands test accuracy", lambda c: small(c) and c["init"] == "lowband" and c["method"] in ("gabor", "gabor_qtu"),
       lambda c: c["method"] + " " + ", ".join(f"{a}={c[a]}" for a in ("target", "gamma", "ema", "decay", "lam", "flr", "K")))
 group("Other backbones: Speech Commands test accuracy", lambda c: c["task"] == "gsc" and c["steps"] == P["gsc"] and "frac" not in c and not small(c),
       lambda c: f"{c['backbone']}-{c['C']} {c['init']} {c['method']}")
@@ -715,7 +715,7 @@ if all(best(m, i) is not None for m, i, _ in ARMS):
     print("\n### Limited training, Speech Commands test accuracy (difference from standard Gabor, paired by seed, 95% CI)")
     for steps, frac in P["budget"]:
         def scores(m, i, x):
-            ks = {sd: key({**BASE, **budget_cfg(m, i, x, steps, frac), "seed": sd, **({} if METHODS[m][2] == "swgp" else dict(lam=0.0, gamma=0.0, target="-", ema=0.0, decay=0.0)),
+            ks = {sd: key({**BASE, **budget_cfg(m, i, x, steps, frac), "seed": sd, **({} if METHODS[m][2] == "qtu" else dict(lam=0.0, gamma=0.0, target="-", ema=0.0, decay=0.0)),
                            **({} if METHODS[m][2] else dict(flr=0.0))}) for sd in P["budget_seeds"]}
             return {sd: DONE[k]["test_acc"] for sd, k in ks.items() if k in DONE}
         base = scores("gabor", "lowband", {}); print(f"-- {steps} steps, {100 * frac:.0f}% of the training data")
@@ -733,5 +733,5 @@ def traj_fig(task, methods):
             if p and p.exists(): fc = np.load(p)["fc"]; ax[i, j].plot(np.linspace(0, r["cfg"]["steps"], len(fc)), fc, lw=0.8)
         ax[i, 0].set_ylabel("centre frequency (Hz)")
     fig.tight_layout(); fig.savefig(OUT / f"fig_traj_{task}.pdf"); plt.show()
-traj_fig("toy", ["gabor", "gabor_riem", "gabor_swgp"]); traj_fig("gsc", ["gabor", "gabor_swgp", "sinc", "sinc_swgp"]); traj_fig("libri", ["gabor", "gabor_swgp"])
-shutil.make_archive("swgp_results_" + PRESET, "zip", OUT); print("Saved", OUT)
+traj_fig("toy", ["gabor", "gabor_riem", "gabor_qtu"]); traj_fig("gsc", ["gabor", "gabor_qtu", "sinc", "sinc_qtu"]); traj_fig("libri", ["gabor", "gabor_qtu"])
+shutil.make_archive("qtu_results_" + PRESET, "zip", OUT); print("Saved", OUT)
