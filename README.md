@@ -2,13 +2,15 @@
 
 Code and complete run logs for the letter *Quantile Transport Updates Speed Up the Recovery of Learnable Filterbanks from a Poor Initialisation* (under review).
 
-SWGP (spectral Wasserstein gradient preconditioning) changes the update of a learnable filterbank. The centre frequencies are sorted, and each filter is pulled towards a quantile of a target distribution over frequency, by an amount that grows with its distance from that quantile. The rest of the update is the usual gradient. The letter tests whether this helps a Gabor filterbank started in the wrong band (200–1300 Hz) on Speech Commands v2. In short, it helps under short training and under low-band noise. It does not beat a Mel initialisation, and the task-derived target is no better than a uniform one.
+The quantile transport update (QTU) changes the update of a learnable filterbank. The centre frequencies are sorted, and each filter is pulled towards a quantile of a target distribution over frequency, by an amount that grows with its distance from that quantile. The rest of the update is the usual gradient. The letter tests whether this helps a Gabor filterbank started in the wrong band (200–1300 Hz) on Speech Commands v2. In short, it helps under short training and under low-band noise. It does not beat a Mel initialisation, and the task-derived target is no better than a uniform one.
+
+In the code and in `results.jsonl` the method is called by its earlier name, SWGP: methods ending in `_swgp` use QTU. The names were kept so that run identifiers stay the same.
 
 ## Contents
 
 | Path | What it is |
 |---|---|
-| `swgp_benchmark.py` | The whole study: data download, filterbanks, SWGP, backbone, training, evaluation. |
+| `swgp_benchmark.py` | The whole study: data download, filterbanks, QTU, backbone, training, evaluation. |
 | `swgp_benchmark.ipynb` | The same code as a notebook (generated from the script). |
 | `results/results.jsonl` | All 264 runs, one JSON line each, with the full configuration and every metric. |
 | `results/traj/<key>.npz` | Centre-frequency trajectories, one file per run that has learnable filters. |
@@ -66,7 +68,7 @@ The whole study took 22.4 GPU-hours, on NVIDIA T4 (Kaggle) and RTX 3060 GPUs. A 
 - **Runs not used in the tables.** Five full-length runs used settings from an earlier tuning pass whose results were replaced when the tuning was repeated:
   - Euclidean Gabor, low-band start, filter learning rate 0.01, seeds 0 and 1;
   - Euclidean Gabor, Mel start, filter learning rate 0.001, seeds 0 and 1;
-  - SWGP from the Mel start, filter learning rate 0.003, seed 0.
+  - QTU from the Mel start, filter learning rate 0.003, seed 0.
 
   They are kept in `results.jsonl` for completeness. GPU training is not bit-for-bit deterministic, so a repeated tuning run can rank close settings differently.
 - **Order of the study.** The full-length comparison was run first. The limited-training conditions (Table I) were added after it showed no significant difference.
