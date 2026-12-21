@@ -16,8 +16,8 @@ def find(method, target, flr, lam):
         if (c["task"], c["test"], c["steps"], c["seed"], c["init"], c["method"], c["target"], c["flr"], c["lam"]) == \
            ("gsc", True, 1600, 0, "lowband", method, target, flr, lam) and "frac" not in c: return r
 
-arms = [("Euclidean", find("gabor", "-", 0.03, 0.0)), ("SWGP, saliency", find("gabor_swgp", "saliency", 0.003, 0.6)),
-        ("SWGP, uniform", find("gabor_swgp", "uniform", 0.003, 0.6))]
+arms = [("Euclidean", find("gabor", "-", 0.03, 0.0)), ("QTU, saliency", find("gabor_qtu", "saliency", 0.003, 0.6)),
+        ("QTU, uniform", find("gabor_qtu", "uniform", 0.003, 0.6))]
 plt.rcParams.update({"font.size": 7, "font.family": "serif"})
 fig, ax = plt.subplots(1, 3, figsize=(3.5, 1.55), sharey=True)
 for a, (name, r) in zip(ax, arms):
